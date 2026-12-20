@@ -1,5 +1,5 @@
 /*:
- * @plugindesc Simple Autosave
+ * @plugindesc Simple Autosave with first-empty-slot command support.
  *
  * @param Debug
  * @type boolean
@@ -8,6 +8,14 @@
  * @param Cooldown
  * @type number
  * @default 30
+ *
+ * @help
+ * Plugin commands:
+ *   autosave force       - Save to the currently loaded save slot.
+ *   autosave firstempty  - Save to the lowest-numbered empty slot.
+ *
+ * If every save slot is occupied, "autosave firstempty" opens the
+ * normal Save screen instead.
  */
 
 var Imported = Imported || {};
@@ -17,7 +25,7 @@ var AutoSave = AutoSave || {};
 
 (function() {
 
-const params = PluginManager.parameters("SimpleAutosave");
+const params = PluginManager.parameters("GPT_SmartAutosave");
 
 AutoSave.DEBUG = params["Debug"] === "true";
 AutoSave.COOLDOWN = Number(params["Cooldown"] || 30);
@@ -28,6 +36,7 @@ AutoSave._reason = "";
 AutoSave._cooldown = 0;
 AutoSave._canAutosave = false;
 AutoSave._loadedSlot = null;
+AutoSave._loadedGame = false;
 
 AutoSave.log = function() {
     if (this.DEBUG) console.log.apply(console, arguments);
@@ -84,6 +93,12 @@ AutoSave.save = function() {
     this.log("Slot:", slot);
     this.log(AudioManager.saveBgm());
 
+    // saveGameWithoutRescue intentionally skips the regular save-scene hook.
+    // Persist autosave metadata without incurring the normal save workflow.
+    if ($gameSystem.syncHeroAutosaveState) {
+        $gameSystem.syncHeroAutosaveState();
+    }
+
     if (DataManager.saveGameWithoutRescue(slot)) {
         this.log("[AutoSave] Success");
 
@@ -129,6 +144,12 @@ Game_Interpreter.prototype.pluginCommand = function(command, args) {
             case "force":
                 AutoSave.force();
                 break;
+
+            case "firstempty":
+            case "first_empty":
+            case "newslot":
+                AutoSave.saveFirstEmpty();
+                break;
         }
     }
 };
@@ -159,6 +180,7 @@ DataManager.setupNewGame = function() {
 
     AutoSave._canAutosave = false;
     AutoSave._loadedSlot = null;
+    AutoSave._loadedGame = false;
 };
 
 // Manual Save -> autosave enabled
@@ -188,6 +210,7 @@ DataManager.loadGame = function(savefileId) {
 
     if (result) {
         AutoSave._loadedSlot = savefileId;
+        AutoSave._loadedGame = true;
     }
 
     return result;
@@ -361,6 +384,55 @@ Game_Player.prototype.performTransfer = function() {
 
 AutoSave.force = function() {
     AutoSave.request("Script");
+};
+
+AutoSave.firstEmptySlot = function() {
+    for (var slot = 1; slot <= DataManager.maxSavefiles(); slot++) {
+        if (!StorageManager.exists(slot)) return slot;
+    }
+    return null;
+};
+
+AutoSave.saveFirstEmpty = function() {
+    if (!AutoSave._enabled) {
+        AutoSave.log("[AutoSave] Disabled.");
+        return;
+    }
+    if (!$gameSystem.isSaveEnabled()) {
+        AutoSave.log("[AutoSave] Save disabled.");
+        return;
+    }
+    if (AutoSave._loadedGame) {
+        AutoSave.log("[AutoSave] First-empty save skipped after loading.");
+        return;
+    }
+
+    var slot = AutoSave.firstEmptySlot();
+    if (slot === null) {
+        AutoSave.log("[AutoSave] No empty slots; opening Save screen.");
+        SceneManager.push(Scene_Save);
+        return;
+    }
+
+    AutoSave.log("[AutoSave] Saving to first empty slot:", slot);
+    // saveGameWithoutRescue intentionally skips the regular save-scene hook.
+    // Persist autosave metadata without incurring the normal save workflow.
+    if ($gameSystem.syncHeroAutosaveState) {
+        $gameSystem.syncHeroAutosaveState();
+    }
+
+    if (DataManager.saveGameWithoutRescue(slot)) {
+        // This newly created save becomes the slot used by later regular
+        // autosaves, just as if the player had manually saved there.
+        AutoSave._loadedSlot = slot;
+        AutoSave._canAutosave = true;
+        AutoSave._cooldown = AutoSave.COOLDOWN;
+        if (SceneManager._scene.startPopup) {
+            SceneManager._scene.startPopup("Autosaved");
+        }
+    } else {
+        AutoSave.log("[AutoSave] First-empty save failed.");
+    }
 };
 
 })();

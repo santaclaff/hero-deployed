@@ -1366,6 +1366,7 @@ SkillShopSkills.prototype.isConfirmMode = function() {
         rect.y += this.lineHeight();
         // ---
         this._drawCostGold(this.skill, rect);
+        this._drawCostBattleRequirements(this.skill, rect);
         // ---
         this._drawCostItems(this.skill, rect);
         // ---
@@ -1389,6 +1390,37 @@ SkillShopSkills.prototype.isConfirmMode = function() {
             this._currencyUnit(), rect.x, rect.y, rect.width);
 
         rect.y += this.lineHeight();
+    };
+
+    /**
+     * Draw battle resource costs and turn requirements for a skill.
+     */
+    SkillShopCosts.prototype._drawCostBattleRequirements = function(item, rect) {
+        var rows = [
+            ['MP Cost', item.mpCost, Yanfly.Icon.Mp],
+            ['TP Cost', item.tpCost, Yanfly.Icon.Tp],
+            ['Cooldown Turns', item.cooldown && item.cooldown[item.id], Yanfly.Icon.Cooldown],
+            ['Warmup Turns', item.warmup, Yanfly.Icon.Warmup],
+            ['TP Gain', item.tpGain, Yanfly.Icon.Tp]
+        ];
+
+        for (var i = 0; i < rows.length; i++) {
+            var value = Number(rows[i][1]);
+            if (!isFinite(value) || value <= 0) {
+                continue;
+            }
+
+            this.changeTextColor(this.systemColor());
+            this.drawText(rows[i][0], rect.x, rect.y, rect.width - Window_Base._iconWidth - 4);
+            this.resetTextColor();
+            this.contents.fontSize = Yanfly.Param.GoldFontSize;
+            this.drawText(value, rect.x, rect.y, rect.width - Window_Base._iconWidth - 4, 'right');
+            this.resetFontSettings();
+            if (rows[i][2] > 0) {
+                this.drawIcon(rows[i][2], rect.x + rect.width - Window_Base._iconWidth, rect.y + 2);
+            }
+            rect.y += this.lineHeight();
+        }
     };
 
     /**

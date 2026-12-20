@@ -486,6 +486,14 @@ Object.defineProperty(Game_BattlerBase.prototype, 'retSkillId', {
 
     BattleManager.startAction = function() {
 
+        var pendingSubject = this._subject;
+        if (pendingSubject && pendingSubject._heroRetaliationPending &&
+            $gameSystem && $gameSystem.is_patb && $gameSystem.is_patb() &&
+            pendingSubject._patb_val) {
+            pendingSubject._heroRetaliationSavedAtb =
+                pendingSubject._patb_val.atb;
+        }
+
         _BattleManager_startAction.call(this);
 
         var subject = this._subject;
@@ -511,7 +519,27 @@ Object.defineProperty(Game_BattlerBase.prototype, 'retSkillId', {
 
     BattleManager.endAction = function() {
 
+        var retaliationSubject = this._heroRetaliationActiveSubject;
+
         _BattleManager_endAction.call(this);
+
+        // A BEC forced action runs onAllActionsEnd, which clears DoubleX PATB
+        // readiness. Restore the counter's pre-action gauge and requeue them
+        // when it was already full, so a free retaliation doesn't eat their turn.
+        if (retaliationSubject && retaliationSubject._heroRetaliationSavedAtb !== undefined &&
+            $gameSystem && $gameSystem.is_patb && $gameSystem.is_patb() &&
+            retaliationSubject._patb_val) {
+            var savedAtb = retaliationSubject._heroRetaliationSavedAtb;
+            delete retaliationSubject._heroRetaliationSavedAtb;
+            retaliationSubject._patb_val.atb = savedAtb;
+            if (retaliationSubject._patb_val_change) {
+                retaliationSubject._patb_val_change.atb = true;
+            }
+            if (savedAtb >= retaliationSubject._max_patb_val &&
+                retaliationSubject.makeActions) {
+                retaliationSubject.makeActions();
+            }
+        }
 
         this._heroRetaliationActiveSubject = null;
 

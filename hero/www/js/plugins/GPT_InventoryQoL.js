@@ -259,34 +259,36 @@ Scene_Item.prototype.onFavorite = function() {
 // Inventory sorter
 //-----------------------------------------------------------------------------
 
-var _GPT_makeItemList = Window_ItemList.prototype.makeItemList;
+var GPT_InventoryQoL = window.GPT_InventoryQoL || {};
+window.GPT_InventoryQoL = GPT_InventoryQoL;
 
-Window_ItemList.prototype.makeItemList = function() {
-    _GPT_makeItemList.call(this);
-
-    if (!this._data) return;
-
-    this._data.sort(function(a, b) {
-
+GPT_InventoryQoL.sortItems = function(items) {
+    items.sort(function(a, b) {
         if (!a) return 1;
         if (!b) return -1;
 
         // Favorites first
         var fa = $gameSystem.isFavoriteItem(a);
         var fb = $gameSystem.isFavoriteItem(b);
-
-        if (fa !== fb)
-            return fa ? -1 : 1;
+        if (fa !== fb) return fa ? -1 : 1;
 
         // Highest rarity first
-        var ra = Number(a.meta.itemRarity || 0);
-        var rb = Number(b.meta.itemRarity || 0);
-
-        if (ra !== rb)
-            return rb - ra;
+        var ra = Number(a.meta && a.meta.itemRarity || 0);
+        var rb = Number(b.meta && b.meta.itemRarity || 0);
+        if (ra !== rb) return rb - ra;
 
         return a.id - b.id;
     });
+    return items;
+};
+
+var _GPT_makeItemList = Window_ItemList.prototype.makeItemList;
+
+Window_ItemList.prototype.makeItemList = function() {
+    _GPT_makeItemList.call(this);
+
+    if (!this._data) return;
+    GPT_InventoryQoL.sortItems(this._data);
 };
 
 })();

@@ -108,10 +108,26 @@
         paused = false;
     };
 
-    Game_System.prototype.onBeforeSave = function() {
+    // Allows lightweight autosaves to persist playtime without running the
+    // full onBeforeSave hook (which also increments the manual save count).
+    Game_System.prototype.syncHeroPlaytimeForSave = function() {
         syncPlaytime(this);
         this._heroPlaytimeFormat = FORMAT_VERSION;
         updateLegacyFrameCount(this);
+    };
+
+    // Direct autosaves bypass the save scene's onBeforeSave hook. Preserve
+    // the state that must match the exact moment the file is written without
+    // treating each autosave as a manual save.
+    Game_System.prototype.syncHeroAutosaveState = function() {
+        this.syncHeroPlaytimeForSave();
+        this._versionId = $dataSystem.versionId;
+        this._bgmOnSave = AudioManager.saveBgm();
+        this._bgsOnSave = AudioManager.saveBgs();
+    };
+
+    Game_System.prototype.onBeforeSave = function() {
+        this.syncHeroPlaytimeForSave();
         _GameSystem_onBeforeSave.call(this);
         // The aliased vanilla method records Graphics.frameCount. Keep the
         // stored field synchronized with our real-time total instead.

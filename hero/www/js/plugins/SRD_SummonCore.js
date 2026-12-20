@@ -351,6 +351,17 @@ Game_Actor.prototype.removeSummon = function(summon) {
 _.Game_Actor_refresh = Game_Actor.prototype.refresh;
 Game_Actor.prototype.refresh = function() {
 	_.Game_Actor_refresh.apply(this, arguments);
+	// Actors restored from older saves or initialized by another plugin may
+	// reach refresh without passing through this plugin's initMembers alias.
+	// Recover any live summons owned by this actor before handling death.
+	if(!Array.isArray(this._summons)) {
+		this._summons = [];
+		if($gameParty && $gameParty.summonMembers) {
+			this._summons = $gameParty.summonMembers().filter(function(summon) {
+				return summon && summon.masterId() === this.actorId();
+			}, this);
+		}
+	}
 	if(this._hp === 0) {
 		this._summons.forEach(function(summon) {
 			$gameParty.removeSummon(summon);

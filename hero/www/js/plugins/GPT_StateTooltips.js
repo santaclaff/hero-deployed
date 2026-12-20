@@ -19,6 +19,10 @@
  * Multiple lines supported.
  * </Help>
  *
+ * Hover a state icon to preview its description. Click an icon to keep its
+ * description open; click it again to close it. Clicking another state icon
+ * replaces the currently open description.
+ *
  * ============================================================================
  */
 
@@ -332,13 +336,63 @@ Sprite_StateTooltip.prototype.refresh = function() {
 var StateHover = {
     actorRects: [],
     enemyRects: [],
-    battler: null
+    battler: null,
+    pinnedBattler: null,
+    pinnedX: 0,
+    pinnedY: 0,
+    suppressedBattler: null
 };
 
 StateHover.clear = function() {
     this.actorRects.length = 0;
     this.enemyRects.length = 0;
     this.battler = null;
+    this.pinnedBattler = null;
+    this.suppressedBattler = null;
+};
+
+StateHover.handleClick = function(battler, x, y) {
+    if (!TouchInput.isTriggered()) return;
+
+    // Any click away from a state icon dismisses the currently pinned tooltip.
+    if (!battler) {
+        this.pinnedBattler = null;
+        this.suppressedBattler = null;
+        return;
+    }
+
+    if (this.pinnedBattler === battler) {
+        this.pinnedBattler = null;
+        this.suppressedBattler = battler;
+        return;
+    }
+
+    // Replacing this value closes any previously pinned state tooltip.
+    this.pinnedBattler = battler;
+    this.suppressedBattler = null;
+    this.pinnedX = x;
+    this.pinnedY = y;
+};
+
+StateHover.displayBattler = function(hoveredBattler) {
+    // Moving onto another state returns the old pinned tooltip to normal
+    // hover behavior before the new state's preview is shown.
+    if (this.pinnedBattler && hoveredBattler &&
+            hoveredBattler !== this.pinnedBattler) {
+        this.pinnedBattler = null;
+    }
+    if (this.suppressedBattler && hoveredBattler !== this.suppressedBattler) {
+        this.suppressedBattler = null;
+    }
+    if (this.pinnedBattler) return this.pinnedBattler;
+    return hoveredBattler === this.suppressedBattler ? null : hoveredBattler;
+};
+
+StateHover.tooltipPosition = function(mx, my) {
+    if (this.pinnedBattler) {
+        return { x: this.pinnedX, y: this.pinnedY };
+    }
+    return { x: mx, y: my };
 };
 
 StateHover.hit = function(mx, my, rect) {
@@ -453,6 +507,8 @@ var _createAllWindows = Scene_Battle.prototype.createAllWindows;
 Scene_Battle.prototype.createAllWindows = function() {
     _createAllWindows.call(this);
 
+    StateHover.pinnedBattler = null;
+    StateHover.suppressedBattler = null;
     this._stateTooltip = new Sprite_StateTooltip();
     this._stateTooltip.z = 9999;
     this.addChild(this._stateTooltip);
@@ -463,6 +519,8 @@ var _SceneMenu_create = Scene_Menu.prototype.create;
 Scene_Menu.prototype.create = function() {
     _SceneMenu_create.call(this);
 
+    StateHover.pinnedBattler = null;
+    StateHover.suppressedBattler = null;
     this._stateTooltip = new Sprite_StateTooltip();
     this.addChild(this._stateTooltip);
 };
@@ -519,10 +577,10 @@ Scene_Battle.prototype.updateStateTooltip = function() {
     if (!tooltip)
         return;
 
-    StateHover.battler = null;
+    var hoveredBattler = null;
 
-    var mx = GPT_Mouse.x;
-    var my = GPT_Mouse.y;
+    var mx = TouchInput.isTriggered() ? TouchInput.x : GPT_Mouse.x;
+    var my = TouchInput.isTriggered() ? TouchInput.y : GPT_Mouse.y;
 
 
     // -------------------------------------------------------------------------
@@ -555,7 +613,7 @@ Scene_Battle.prototype.updateStateTooltip = function() {
             if (!rect.battler.stateTooltipText())
                 continue;
 
-            StateHover.battler = rect.battler;
+            hoveredBattler = rect.battler;
             break;
         }
     }
@@ -565,7 +623,7 @@ Scene_Battle.prototype.updateStateTooltip = function() {
     // Enemy hit test
     // -------------------------------------------------------------------------
 
-    if (!StateHover.battler) {
+    if (!hoveredBattler) {
 
         for (var i = 0; i < StateHover.enemyRects.length; i++) {
 
@@ -576,7 +634,7 @@ Scene_Battle.prototype.updateStateTooltip = function() {
                 if (!rect.battler.stateTooltipText())
                     continue;
 
-                StateHover.battler = rect.battler;
+                hoveredBattler = rect.battler;
                 break;
             }
         }
@@ -584,10 +642,16 @@ Scene_Battle.prototype.updateStateTooltip = function() {
 
 
     // -------------------------------------------------------------------------
+    StateHover.handleClick(hoveredBattler, mx, my);
+    var battler = StateHover.displayBattler(hoveredBattler);
+
     // No tooltip
     // -------------------------------------------------------------------------
 
-    if (!StateHover.battler) {
+    if (!battler || !battler.stateTooltipText()) {
+        if (StateHover.pinnedBattler === battler) {
+            StateHover.pinnedBattler = null;
+        }
         tooltip.visible = false;
         return;
     }
@@ -597,15 +661,16 @@ Scene_Battle.prototype.updateStateTooltip = function() {
     // Update tooltip contents
     // -------------------------------------------------------------------------
 
-    tooltip.setBattler(StateHover.battler);
+    tooltip.setBattler(battler);
 
 
     // -------------------------------------------------------------------------
     // Follow mouse
     // -------------------------------------------------------------------------
 
-    tooltip.x = mx + 16;
-    tooltip.y = my + 16;
+    var position = StateHover.tooltipPosition(mx, my);
+    tooltip.x = position.x + 16;
+    tooltip.y = position.y + 16;
 
     if (tooltip.x + tooltip.bitmap.width > Graphics.boxWidth)
         tooltip.x = Graphics.boxWidth - tooltip.bitmap.width;
@@ -640,10 +705,10 @@ Scene_Menu.prototype.updateStateTooltip = function() {
     if (!tooltip)
         return;
 
-    var mx = GPT_Mouse.x;
-    var my = GPT_Mouse.y;
+    var mx = TouchInput.isTriggered() ? TouchInput.x : GPT_Mouse.x;
+    var my = TouchInput.isTriggered() ? TouchInput.y : GPT_Mouse.y;
 
-    var battler = null;
+    var hoveredBattler = null;
 
 
     // -------------------------------------------------------------------------
@@ -668,17 +733,23 @@ Scene_Menu.prototype.updateStateTooltip = function() {
             if (!rect.battler.stateTooltipText())
                 continue;
 
-            battler = rect.battler;
+            hoveredBattler = rect.battler;
             break;
         }
     }
 
 
     // -------------------------------------------------------------------------
+    StateHover.handleClick(hoveredBattler, mx, my);
+    var battler = StateHover.displayBattler(hoveredBattler);
+
     // No tooltip
     // -------------------------------------------------------------------------
 
-    if (!battler) {
+    if (!battler || !battler.stateTooltipText()) {
+        if (StateHover.pinnedBattler === battler) {
+            StateHover.pinnedBattler = null;
+        }
         tooltip.visible = false;
         return;
     }
@@ -690,8 +761,9 @@ Scene_Menu.prototype.updateStateTooltip = function() {
 
     tooltip.setBattler(battler);
 
-    tooltip.x = mx + 16;
-    tooltip.y = my + 16;
+    var position = StateHover.tooltipPosition(mx, my);
+    tooltip.x = position.x + 16;
+    tooltip.y = position.y + 16;
 
     if (tooltip.x + tooltip.bitmap.width > Graphics.boxWidth)
         tooltip.x = Graphics.boxWidth - tooltip.bitmap.width;

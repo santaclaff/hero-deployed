@@ -641,7 +641,14 @@ _.preloadCharacterPieces = function() {
 };
 
 if(_.isNodeJs) {
-	_.saveFileInfoStuff();
+	try {
+		_.saveFileInfoStuff();
+	} catch(error) {
+		// An extension may provide a virtual asset index for non-standard
+		// generator folders. Let that extension populate fileInfoStuff after
+		// this plugin finishes loading instead of aborting the entire plugin.
+		console.warn('Character Creator EX: deferred asset indexing to an extension.', error);
+	}
 } else {
 	_.loadSaveInfoFile();
 }
@@ -692,7 +699,13 @@ DataManager.makeSaveContents = function() {
 _.DataManager_extractSaveContents = DataManager.extractSaveContents;
 DataManager.extractSaveContents = function(contents) {
 	_.DataManager_extractSaveContents.apply(this, arguments);
-	$gameCharacterCreations = contents.characterCreations;
+	const savedCreations = contents.characterCreations;
+	$gameCharacterCreations = savedCreations && typeof savedCreations.hasInfo === 'function'
+		? savedCreations : new Game_CharacterCreations();
+	$gameCharacterCreations._data = $gameCharacterCreations._data || [];
+	$gameCharacterCreations._dataDd = $gameCharacterCreations._dataDd || [];
+	$gameCharacterCreations._dataSv = $gameCharacterCreations._dataSv || [];
+	$gameCharacterCreations._dataFace = $gameCharacterCreations._dataFace || [];
 };
 
 _.DataManager_makeSavefileInfo = DataManager.makeSavefileInfo;
@@ -1012,7 +1025,7 @@ Object.defineProperty(Game_Actor.prototype, 'character-creator', {
 });
 
 Game_Actor.prototype.hasSetImage = function() {
-	return $gameCharacterCreations.hasInfo(this.actorId()) && !this._characterCreatorDisabled;
+	return !!($gameCharacterCreations && $gameCharacterCreations.hasInfo(this.actorId())) && !this._characterCreatorDisabled;
 };
 
 Game_Actor.prototype.getCreatorBitmap = function() {
@@ -1273,12 +1286,42 @@ Scene_CharacterCreator.prototype.create = function() {
 	this.createPreviewWindow();
 	this.createPreviewDeadWindow();
 	this.createPreviewSvWindow();
+	this.reserveControlsFooter();
 	this.createHueWindow();
 	this.checkForAlreadyMandatory();
 	this.createMessageWindow();
 	this.createConfirmBackground();
 	this.createConfirmerWindow();
 	this.createTexterWindow();
+	this.createControlsHint();
+};
+
+Scene_CharacterCreator.prototype.reserveControlsFooter = function() {
+	const footerHeight = 72;
+	const availableHeight = Graphics.boxHeight - footerHeight;
+	for(const window of [this._folderList, this._fileList]) {
+		window._controlsFooterMaxHeight = availableHeight;
+		const padding = window.standardPadding() * 2;
+		const rowHeight = (window === this._fileList ? window.itemHeight() : window.lineHeight()) || window.lineHeight();
+		const rows = Math.max(1, Math.floor((availableHeight - padding) / rowHeight));
+		window.height = Math.min(window.height, padding + rows * rowHeight);
+		window.createContents();
+		Window_Selectable.prototype.refresh.call(window);
+	}
+	this._previewWindowFace.y = Math.max(0, this._previewWindowFace.y - footerHeight);
+	this._previewWindow.y = this._previewWindowFace.y + this._previewWindowFace.height;
+	this._previewWindowDead.y = this._previewWindow.y;
+	this._previewWindowSv.y = this._previewWindowDead.y + this._previewWindowDead.height;
+};
+
+Scene_CharacterCreator.prototype.createControlsHint = function() {
+	const height = 72;
+	this._controlsHint = new Window_Base(0, Graphics.boxHeight - height, Graphics.boxWidth, height);
+	this._controlsHint.opacity = 0;
+	this._controlsHint.backOpacity = 0;
+	this._controlsHint.contentsOpacity = 220;
+	this._controlsHint.drawText('Enter: Confirm     Esc: Go Back', 0, 0, this._controlsHint.contentsWidth(), 'center');
+	this.addWindow(this._controlsHint);
 };
 
 if(_.fade) {
@@ -1313,6 +1356,12 @@ Scene_CharacterCreator.prototype.createBackground = function() {
 
 Scene_CharacterCreator.prototype.update = function() {
 	Scene_MenuBase.prototype.update.call(this);
+	if(this._controlsHint) {
+		const textWindowOpen = $gameMessage.isBusy() ||
+			(this._texter && this._texter.isOpen()) ||
+			(this._confirmer && this._confirmer.isOpen());
+		this._controlsHint.visible = !textWindowOpen;
+	}
 	if(this._isMessageActive) {
 		if(this._isMessageActive === 1) {
 			if(!$gameMessage.isBusy()) {
@@ -1399,7 +1448,7 @@ Scene_CharacterCreator.prototype.createHueWindow = function() {
 	this._hueWindow.setHandler('ok', this.onHueWindowOk.bind(this));
 	this._hueWindow.setHandler('cancel', this.onHueWindowCancel.bind(this));
 	this._hueWindow.x = (((Graphics.boxWidth - this._fileList.x - this._fileList.width) - this._hueWindow.width) / 2) + this._fileList.width + this._fileList.x + _.xOffset;
-	this._hueWindow.y = (Graphics.boxHeight - this._hueWindow.height) / 6;
+	this._hueWindow.y = Math.max(0, this._previewWindowFace.y - this._hueWindow.height - 8);
 	this.addWindow(this._hueWindow);
 	this._hueWindow.openness = 0;
 	this._hueWindow.deactivate();
@@ -2329,7 +2378,11 @@ Window_CharacterCreator_FileList.prototype.refreshWidth = function() {
 };
 
 Window_CharacterCreator_FileList.prototype.refreshHeight = function() {
-	this.height = Math.min(this.windowHeight(), Graphics.boxHeight);
+	const maxHeight = this._controlsFooterMaxHeight || Graphics.boxHeight;
+	const padding = this.standardPadding() * 2;
+	const rowHeight = this.itemHeight() || this.lineHeight();
+	const rows = Math.max(1, Math.floor((maxHeight - padding) / rowHeight));
+	this.height = Math.min(this.windowHeight(), padding + rows * rowHeight, maxHeight);
 };
 
 Window_CharacterCreator_FileList.prototype.refresh = function() {

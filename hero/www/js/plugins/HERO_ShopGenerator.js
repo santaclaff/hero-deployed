@@ -281,16 +281,26 @@ Imported.HERO_ShopGenerator = true;
         var interpreter =
             new Game_Interpreter();
 
+        // Gacha common events normally award their result immediately. Mark
+        // this run so gacha events can return an item for the shop without
+        // granting it or autosaving during each generation roll.
+        $gameTemp._heroShopGeneration = true;
+
         interpreter.setup(
             commonEvent.list,
             0
         );
 
+        function finish(success) {
+            $gameTemp._heroShopGeneration = false;
+            callback(success);
+        }
+
         function updateInterpreter() {
 
             if (!interpreter.isRunning()) {
 
-                callback(true);
+                finish(true);
                 return;
             }
 

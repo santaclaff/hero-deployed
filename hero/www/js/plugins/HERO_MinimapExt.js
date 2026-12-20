@@ -148,8 +148,12 @@ function revealAroundPlayer() {
 
     const explored = getExploredMap();
 
-    const px = $gamePlayer.x;
-    const py = $gamePlayer.y;
+    // Galv Pixel Move stores the player's current position in thirds of a
+    // tile (for example, 12.33). The explored-map grid is tile based, so
+    // fractional coordinates must resolve to the tile currently occupied.
+    // Without this, explored[12.33] is undefined and revealing fog crashes.
+    const px = Math.floor($gamePlayer.x);
+    const py = Math.floor($gamePlayer.y);
 
     let changed = false;
 
@@ -330,6 +334,8 @@ Scene_Map.prototype.createMinimap = function()
         if (!gameEvent || !dataEvent)
             continue;
 
+        const isQuest = /<\s*Quest\s*>/i.test(dataEvent.note || "");
+
         let color = null;
 
         if (checkEventMeta(i, "mm_setColor:"))
@@ -341,10 +347,11 @@ Scene_Map.prototype.createMinimap = function()
             color = getAutomaticMarker(dataEvent);
         }
 
-        if (color)
+        if (color || isQuest)
         {
-            gameEvent.color = color;
+            gameEvent.color = color || "#ffffff";
             gameEvent.id = i;
+            gameEvent.mmQuest = isQuest;
 
             _minimapEvents.push(gameEvent);
             _shownEvents++;
@@ -369,36 +376,16 @@ PLAYER_LOCATOR.prototype.refresh = function()
 
     const RES_W = _pminiMap_Width;
 
-    if (_pminiMap_showPlayer == "true")
-    {
-        switch (_mm_playerCircles)
-        {
-            case "false":
-                this.contents.fillRect(
-                    $gamePlayer.x * RES_W,
-                    $gamePlayer.y * RES_W,
-                    RES_W,
-                    RES_W,
-                    _pminiMap_playerColor
-                );
-                break;
-
-            case "true":
-                this.contents.drawCircle(
-                    $gamePlayer.x * RES_W + RES_W / 2,
-                    $gamePlayer.y * RES_W + RES_W / 2,
-                    RES_W / 2,
-                    _pminiMap_playerColor
-                );
-                break;
-        }
-    }
-
     if (_mm_showEvents == "true")
     {
         for (let i = 0; i < _minimapEvents.length; i++)
         {
             const ev = _minimapEvents[i];
+
+            // Quest markers are drawn separately below so they can remain
+            // visible through fog even when ordinary event markers are hidden.
+            if (ev.mmQuest)
+                continue;
 
             // Hide markers in unexplored fog
             if (
@@ -459,6 +446,71 @@ PLAYER_LOCATOR.prototype.refresh = function()
                     );
                     break;
             }
+        }
+    }
+
+    // Draw quest letters last, above both explored and unexplored map tiles.
+    // The player locator is layered above Window_Minimap, so these are also
+    // drawn above the fog overlay.
+    for (let i = 0; i < _minimapEvents.length; i++)
+    {
+        const ev = _minimapEvents[i];
+        if (!ev.mmQuest)
+            continue;
+
+        const oldFontSize = this.contents.fontSize;
+        const oldTextColor = this.contents.textColor;
+        const oldOutlineColor = this.contents.outlineColor;
+        const oldOutlineWidth = this.contents.outlineWidth;
+        const fontSize = Math.max(12, RES_W * 2.5);
+        const markerWidth = Math.max(RES_W * 2, fontSize + 6);
+        const centerX = ev.x * RES_W + RES_W / 2;
+        const centerY = ev.y * RES_W + RES_W / 2;
+
+        this.contents.fontSize = fontSize;
+        this.contents.textColor = "#fff36b";
+        this.contents.outlineColor = "rgba(0, 0, 0, 0.95)";
+        this.contents.outlineWidth = 3;
+        this.contents.drawText(
+            "Q",
+            centerX - markerWidth / 2,
+            centerY - fontSize * 0.8,
+            markerWidth,
+            fontSize * 1.6,
+            "center"
+        );
+
+        this.contents.fontSize = oldFontSize;
+        this.contents.textColor = oldTextColor;
+        this.contents.outlineColor = oldOutlineColor;
+        this.contents.outlineWidth = oldOutlineWidth;
+    }
+
+    // Keep the player indicator above a quest Q when they share a tile. This
+    // window is already above the map's fog layer, so the Q remains visible
+    // through fog while the player stays on top of it.
+    if (_pminiMap_showPlayer == "true")
+    {
+        switch (_mm_playerCircles)
+        {
+            case "false":
+                this.contents.fillRect(
+                    $gamePlayer.x * RES_W,
+                    $gamePlayer.y * RES_W,
+                    RES_W,
+                    RES_W,
+                    _pminiMap_playerColor
+                );
+                break;
+
+            case "true":
+                this.contents.drawCircle(
+                    $gamePlayer.x * RES_W + RES_W / 2,
+                    $gamePlayer.y * RES_W + RES_W / 2,
+                    RES_W / 2,
+                    _pminiMap_playerColor
+                );
+                break;
         }
     }
 };

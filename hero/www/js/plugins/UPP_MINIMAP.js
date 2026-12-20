@@ -1296,7 +1296,7 @@
 var _pminiParams = PluginManager.parameters('UPP_MiniMap');
 var _pminiMap_X 				= Number(_pminiParams['Minimap X']);
 var _pminiMap_Y 				= Number(_pminiParams['Minimap Y']);
-var _pminiMap_Width			    = _pminiParams['Minimap Size Base'];
+var _pminiMap_Width			    = Number(_pminiParams['Minimap Size Base']);
 var _pminiMap_useCM			    = _pminiParams['Use Collision Map'];
 var _pminiMap_ZoomButton	    = _pminiParams['Minimap Zoom Button'];
 var _pminiMap_playerColor 		= _pminiParams['Minimap Player Color'];
@@ -1442,10 +1442,12 @@ Game_Interpreter.prototype.pluginCommand = function(command, args) {
 	
 	if(command == 'upp_m_setScale')
 	{
-		_pminiMap_Width = args[0];
-		_mm_defaultScale = args[0];
+		_pminiMap_Width = Number(args[0]);
+		_mm_defaultScale = _pminiMap_Width;
 		$miniMapWindow.refresh();
 		$miniMapBorder.refresh();
+		$miniMapPlayer.resizeForMinimap();
+		$miniMapPlayer.refresh();
 		$miniMapName.refresh();
 	}
 	
@@ -1749,6 +1751,14 @@ PLAYER_LOCATOR.prototype.standardPadding = function() {
     return 0;
 };
 
+PLAYER_LOCATOR.prototype.resizeForMinimap = function() {
+    this.x = _pminiMap_X;
+    this.y = _pminiMap_Y;
+    this.width = _pminiMap_Width * $dataMap.width + _miniBorderSize * 2;
+    this.height = _pminiMap_Width * $dataMap.height + _miniBorderSize * 2;
+    this.createContents();
+};
+
 PLAYER_LOCATOR.prototype.refresh = function()
 {
 	this.contents.clear();
@@ -1844,7 +1854,7 @@ BORDER_WINDOW.prototype.constructor = BORDER_WINDOW;
 BORDER_WINDOW.prototype.initialize = function() {
     var width = Graphics.boxWidth;
     var height = Graphics.boxHeight;
-    Window_Selectable.prototype.initialize.call(this, _pminiMap_X-_miniBorderSize, _pminiMap_X-_miniBorderSize, _pminiMap_Width*$dataMap.width+_miniBorderSize*2, _pminiMap_Width*$dataMap.height+_miniBorderSize*2);
+    Window_Selectable.prototype.initialize.call(this, _pminiMap_X-_miniBorderSize, _pminiMap_Y-_miniBorderSize, _pminiMap_Width*$dataMap.width+_miniBorderSize*2, _pminiMap_Width*$dataMap.height+_miniBorderSize*2);
 	if(_startMapHidden == "true") { this.hide(); }
 	this.opacity = 255;
 	this.backOpacity=0;
@@ -2033,6 +2043,10 @@ Scene_Map.prototype.initialize = function()
 }
 Scene_Map.prototype.createMinimap = function()
 {
+	// Each new map scene starts from the configured size. Otherwise the global
+	// zoom flag and the old map's dimensions can disagree after a transfer.
+	_pminiMap_Width = Number(_mm_defaultScale);
+	scaleZoom = false;
 	this.tmp =_mm_defaultScale
 	$mm_updatedMapName = "";
 	this._mmBorderWindow = new BORDER_WINDOW();
@@ -2064,6 +2078,15 @@ Scene_Map.prototype.createMinimap = function()
 	}
 }
 var scaleZoom=false;
+Scene_Map.prototype.refreshMinimapScale = function(scale) {
+	_pminiMap_Width = Number(scale);
+	$miniMapWindow.refresh();
+	$miniMapBorder.refresh();
+	$miniMapPlayer.resizeForMinimap();
+	$miniMapPlayer.refresh();
+	$miniMapName.refresh();
+};
+
 var mm_smUpdate = Scene_Map.prototype.update;
 Scene_Map.prototype.update = function()
 {
@@ -2072,15 +2095,9 @@ Scene_Map.prototype.update = function()
 	{
 		if(scaleZoom==false)
 		{
-			_pminiMap_Width = _minimapScaleZoom;
-			$miniMapWindow.refresh();
-			$miniMapBorder.refresh();
-			$miniMapName.refresh();
+			this.refreshMinimapScale(_minimapScaleZoom);
 		} else {
-			_pminiMap_Width = this.tmp
-			$miniMapWindow.refresh();
-			$miniMapBorder.refresh();
-			$miniMapName.refresh();
+			this.refreshMinimapScale(this.tmp);
 		}
 		scaleZoom = !scaleZoom;
 	}

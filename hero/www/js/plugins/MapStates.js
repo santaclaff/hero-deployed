@@ -12,6 +12,8 @@
  *
  * - States are removed only if they are NOT present on the new map.
  * - If both maps have the same state, it persists across transfer.
+ * - After equipment changes, missing map states are reapplied through the
+ *   normal addState path. State-resist traits can therefore suppress them.
  *
  * ============================================================================
  */
@@ -42,6 +44,16 @@
                 });
             });
         }
+    }
+
+    function reapplyMissingMapStates(actor) {
+        if (!actor || !$gameMap ||
+            $gameParty.members().indexOf(actor) < 0) return;
+        var states = $gameMap._mapStatesApplied;
+        if (!states || !states.length) return;
+        states.forEach(function(stateId) {
+            if (!actor.isStateAffected(stateId)) actor.addState(stateId);
+        });
     }
 
     // ------------------------------------------------------------
@@ -96,6 +108,28 @@
             $gameMap._mapStatesApplied = states;
             applyMapStates(states);
         }
+    };
+
+    // Equipment changes refresh the actor first, allowing state-resist gear
+    // to remove affected map states. Then try to restore any missing ones.
+    var _Game_Actor_changeEquip = Game_Actor.prototype.changeEquip;
+    Game_Actor.prototype.changeEquip = function(slotId, item) {
+        _Game_Actor_changeEquip.call(this, slotId, item);
+        reapplyMissingMapStates(this);
+    };
+
+    var _Game_Actor_forceChangeEquip = Game_Actor.prototype.forceChangeEquip;
+    Game_Actor.prototype.forceChangeEquip = function(slotId, item) {
+        _Game_Actor_forceChangeEquip.call(this, slotId, item);
+        reapplyMissingMapStates(this);
+    };
+
+    // Durability can remove equipment directly instead of going through an
+    // equip-change method, so cover that path as well.
+    var _Game_Actor_discardEquip = Game_Actor.prototype.discardEquip;
+    Game_Actor.prototype.discardEquip = function(item) {
+        _Game_Actor_discardEquip.call(this, item);
+        reapplyMissingMapStates(this);
     };
 
 })();

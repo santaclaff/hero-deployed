@@ -9,6 +9,9 @@ Music:
 Wingless Seraph
 DavidJBarrios (EpicBossBattle)
 
+Plugins:
+Moogle_X & Solarflare Software (for the actors friendship plugin)
+
 ====
 
 References that you may need to change later:
